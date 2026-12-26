@@ -1,0 +1,125 @@
+{
+  "addresses": {
+    "bulk_read_ack_control_base": "0xfffffe0009990118",
+    "bulk_read_ack_count": 12,
+    "bulk_read_ack_data_base": "0xfffffe0009a1b808",
+    "bulk_read_ack_flavor": 5,
+    "bulk_read_control_base": "0xfffffe00099901e0",
+    "bulk_read_count": 4,
+    "bulk_read_data_base": "0xfffffe0009a1b904",
+    "bulk_read_flavor": 3,
+    "host_vm_info64_control_base": "0xfffffe00099900f0",
+    "host_vm_info64_data_base": "0xfffffe0009a1b668",
+    "host_vm_info64_size": "0x1a0",
+    "hostname_readout_base": "0xfffffe0009a176e0",
+    "image_size": "0x2b34000",
+    "scratch_base": "0xfffffe0009afcf30",
+    "scratch_size": "0x3000",
+    "static_kernel_base": "0xfffffe0007008000",
+    "text_exec_base": "0xfffffe0008f00000",
+    "text_exec_probe_size": "0x100000",
+    "trace_ring_base": "0xfffffe0009afcf30",
+    "trace_ring_counter": "0xfffffe0009b14f30"
+  },
+  "ane_interface": "com.apple.driver.AppleH16ANEInterface",
+  "build": "24A446",
+  "evidence": {
+    "ane_exact_bind_vector_offset": "0x160",
+    "ane_exact_bind_vector_validation": "0x17263c ([x21,#0x160])",
+    "ane_exact_caller_procedure_low_plane": 231,
+    "ane_exact_caller_procedure_reload": "ldr x8, [sp, #0x1e8] at 0x15d310/0x15d4dc (planes 231/232)",
+    "ane_exact_carrier_features": [
+      "zero_via_exact",
+      "heap_log_vector"
+    ],
+    "ane_exact_descriptor_vector_offset": "0x2780",
+    "ane_planar_caller_offset": "0x15a774",
+    "ane_planar_consumer_offset": "0x15ba6c",
+    "ane_planar_context_planes": [
+      251,
+      252
+    ],
+    "ane_planar_immediate_caller_offset": "0x172ba0",
+    "ane_planar_immediate_planes": [
+      87,
+      88
+    ],
+    "ane_planar_output_stack_offset": "0x270",
+    "ane_planar_property_store_offset": "0x115c2c (property 0x581 -> object +0x84)",
+    "ane_planar_result_planes": [
+      235,
+      236
+    ],
+    "ane_planar_result_register": "x27 (result halves stored at x27+0x48/+0x90 at 0x15afb4)",
+    "ane_planar_table_write_offset": "0x17322c (base x24+0x50)",
+    "ane_read_post_object_link_offset": "0",
+    "ane_write_max_planes": [
+      91,
+      92
+    ],
+    "ane_write_max_saved_register": "x25",
+    "ane_write_max_saved_register_offset": "0x268",
+    "ane_zero_store": "STR XZR, [SP,#0x1c0] at 0x15d4e4 (sp-relative; legacy 105/106 x29 zero carrier ineffective, exact-write carrier used for zero)",
+    "bulk_flavor_3_table_index": 7,
+    "bulk_flavor_5_table_index": 2,
+    "fresh_scratch_assumption": "exact-zero fresh-scratch optimizations assume the scratch window is zero at boot; a durable per-boot marker in Documents fails closed if the same boot tries to reuse it, so reboot the guest before rerunning the proof",
+    "fresh_scratch_guard": "krw-fresh-scratch.plist is written before scratch setup and must match the current boot time (and boot session UUID when readable); same-boot reuse fails closed",
+    "graphics_data_base": "0xfffffe0009af8508",
+    "graphics_data_size": "0x1ca48",
+    "host_cache_counts": {
+      "bulk": 4,
+      "host_vm_info64": 104,
+      "read_ack": 12
+    },
+    "host_stats_signature": "0xfffffe0008f4c6a0",
+    "host_stats_variant": "umull_w8",
+    "hostname_readout_base": "0xfffffe0009a176e0",
+    "hostname_readout_lock": "0xfffffe0009a176d8 (hostname-8)",
+    "hostname_readout_note": "kern.hostname sysctl sink; read halves are written into the hostname buffer, the hostname-8 lock is cleared after shifted nonzero writes, and original word0 plus surrounding readout fields are restored before returning",
+    "hwx_cpu_subtype": 10,
+    "kern_uuid": "1B105A34-88BB-3EC3-BD36-16E6A2851616",
+    "kernel_version_seal": "root:xnu-13432.42.3~28/RELEASE_ARM64_VRESEARCH1",
+    "kernelcache_provisioning": "proprietary kernelcache is not committed; provision exact raw or gzipped image out-of-band at Documents/kernelcache.iphone99,11-24a446-vresearch1(.gz), Library/Caches/Kernelcaches/kernelcache.iphone99,11-24a446-vresearch1.im4p, or via KRW_KERNELCACHE_PATH/--kernelcache-path=; SHA-256 is sealed by the profile",
+    "prelink_image_base": "0xfffffe0007004000",
+    "profile_selection": "runtime kern.version substring and kern.uuid seal disambiguate this vPhone row from older iPhone99,11/24A446 guests running the cloudOS 26.4 kernel (Lemon)",
+    "proof_mode": "explicit aligned 8-byte profile gate (proofAlignedOnly=1); UnalignedBufferIO/CrossQwordIO/CrossPageIO/NeighborPreserving capabilities are not advertised on this virtual ANE/hostname-readout profile",
+    "scratch_derivation": "first 0x3000 bytes of IOMobileGraphicsFamily iomfb_debug_records; tracer_t::set_line has no callers/fixup references and runtime count/records are zero, so the overlapping trace ring counter is reset by read setup",
+    "trace_counter_offset": "0x1ca28",
+    "trace_ring_offset": "0x4a28"
+  },
+  "kernel_sha256": "6800d19bad09f650d197dcadaad21048f2ee930ccf1bf38faef64d9a08282224",
+  "machine": "iPhone99,11",
+  "notes": [
+    "Derived from the exact booted cloudOS 27.2 VRESEARCH1 kernelcache for the Anvil vPhone guest (iPhone99,11 27.0.1 24A446 userland, original vPhone600 identity restored in its installed device tree). The proprietary kernelcache is not committed; provision the exact image out-of-band and the profile seals its SHA-256 before use.",
+    "The kernel addresses, plane geometry, templates and kernelcache SHA-256 are the exact cloudOS 27.2 24B115 VRESEARCH1 kernel geometry; this row selects hw.machine=iPhone99,11.",
+    "Runtime kernel version/UUID sealing disambiguates this row from older iPhone99,11/24A446 guests running the cloudOS 26.4 kernel (Lemon); a mismatched or unavailable kernel seal fails closed instead of selecting the first row."
+  ],
+  "runtime_validated": true,
+  "runtime_validation": {
+    "capabilities": "0x87b",
+    "date": "2026-12-26",
+    "environment": "Anvil vPhone guest: iPhone99,11 27.0.1 24A446 userland with restored vPhone600 identity and cloudOS 27.2 24B115 VRESEARCH1 kernel",
+    "fresh_boot": true,
+    "fresh_scratch_guard": "FRESH_SCRATCH GUARD PASS; same-boot second run rejected by krw-fresh-scratch.plist until guest reboot",
+    "hostname_readout": {
+      "baseline_len": 9,
+      "original_high32": "0x736f686c",
+      "restore": "HOSTNAME RESTORE PASS high=0x736f686c baseline_len=9; raw buffer dump verified Anvil\\0local\\0 and surrounding bytes unchanged"
+    },
+    "kaslr": {
+      "base": "0xfffffe0026928000",
+      "slide": "0x1f920000"
+    },
+    "kernel_version": "Darwin Kernel Version 27.2.0: Tue Oct 13 21:27:16 PDT 2026; root:xnu-13432.42.3~28/RELEASE_ARM64_VRESEARCH1",
+    "proof": "KRW_API PROBE PASS",
+    "proof_lines": {
+      "kread": "KREAD PASS 0xfffffe0028820400 -> 0xd503201f1422be48",
+      "kwrite": "KWRITE PASS 0xfffffe002941f740 size=0x8 aligned=1 neighbors=preserved restore=exact proof_mode=aligned-profile-gate"
+    },
+    "proof_mode": "aligned-profile-gate",
+    "proof_total_ms": 2009
+  },
+  "schema": 1,
+  "status": "runtime-validated",
+  "templates_validated": true
+}

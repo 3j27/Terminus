@@ -23,6 +23,7 @@
 #include <fcntl.h>
 #include <mach-o/loader.h>
 #include <mach/mach.h>
+#include <mach/task_info.h>
 #include <os/proc.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -513,6 +514,38 @@ static void *sustain_thread(void *v)
 	return NULL;
 }
 
+/* Virtualized/unsandboxed apps can report an INT_MAX jetsam limit, which makes
+ * os_proc_available_memory() return an implausible value (hundreds of MB past
+ * the physical address space in MB terms). Clamp only that broken case to a
+ * bounded fraction of physical RAM and subtract the live footprint so the
+ * controller still holds a steady amount. Physical targets keep the original
+ * value untouched. */
+static size_t squeeze_available_memory(void)
+{
+	size_t avail = os_proc_available_memory();
+	uint64_t memsize = 0;
+	size_t len = sizeof memsize;
+	if (sysctlbyname("hw.memsize", &memsize, &len, NULL, 0) != 0)
+		memsize = 0;
+	if (!avail)
+		return 0;
+	if ((memsize && (uint64_t)avail > memsize) || avail > (16ULL << 30)) {
+		uint64_t budget = memsize ? memsize / 4 : (1536ULL << 20);
+		if (budget > (1536ULL << 20))
+			budget = 1536ULL << 20;
+		if (budget < (256ULL << 20))
+			budget = 256ULL << 20;
+		task_vm_info_data_t info = {0};
+		mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+		uint64_t used = 0;
+		if (task_info(mach_task_self(), TASK_VM_INFO,
+			      (task_info_t)&info, &count) == KERN_SUCCESS)
+			used = info.phys_footprint;
+		return used < budget ? (size_t)(budget - used) : 0;
+	}
+	return avail;
+}
+
 static void sq_fill(uint64_t *p, uint64_t x)
 {
 	size_t seed = (1u << 20) / 8;
@@ -529,14 +562,14 @@ static void sq_fill(uint64_t *p, uint64_t x)
 /* Returns the MB held. */
 static size_t squeeze(void)
 {
-	size_t avail = os_proc_available_memory();
+	size_t avail = squeeze_available_memory();
 	if (!avail)
 		return 0;
 	sq_cap = (int)(avail / SQ_CHUNK) + 1;
 	if (!(sq = calloc((size_t)sq_cap, sizeof *sq)))
 		return 0;
 	uint64_t x = 0x243F6A8885A308D3ull ^ (uint64_t)getpid();
-	while (sq_n < sq_cap && os_proc_available_memory() > SQ_APP_MARGIN + SQ_CHUNK) {
+	while (sq_n < sq_cap && squeeze_available_memory() > SQ_APP_MARGIN + SQ_CHUNK) {
 		uint64_t *p = mmap(NULL, SQ_CHUNK, PROT_READ | PROT_WRITE,
 				   MAP_PRIVATE | MAP_ANON, -1, 0);
 		if (p == MAP_FAILED)
@@ -556,7 +589,7 @@ static void squeeze_hold(void)
 {
 	if (!sq)
 		return;
-	size_t avail = os_proc_available_memory();
+	size_t avail = squeeze_available_memory();
 	if (avail < SQ_APP_MARGIN / 2 && sq_n > 0) {
 		pthread_mutex_lock(&sq_lock);
 		munmap(sq[--sq_n], SQ_CHUNK);
@@ -818,7 +851,7 @@ static int kslide_main(int argc, char **argv)
 		size_t ml = sizeof mem;
 		sysctlbyname("hw.memsize", &mem, &ml, NULL, 0);
 		printf("[*] memory: %llu MB RAM, %zu MB available to this app before jetsam\n",
-		       (unsigned long long)(mem >> 20), os_proc_available_memory() >> 20);
+		       (unsigned long long)(mem >> 20), squeeze_available_memory() >> 20);
 	}
 	size_t held = squeeze();
 	printf("[*] groom: %.2fs: %d stacks parked for %.0f ms, %zu MB held\n",

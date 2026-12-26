@@ -88,6 +88,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)quiesceTransportWithTimeout:(NSTimeInterval)timeout
                               error:(NSError **)error;
 - (BOOL)runProofWithError:(NSError **)error;
+- (BOOL)restoreHostnameReadoutIfNeededWithError:(NSError **)error;
 
 @end
 

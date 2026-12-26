@@ -84,9 +84,17 @@ This is the repository's sole KASLR resolver. On a cold run, Terminus uses the
 vendored `libgrabkernel2` path to download the current machine/build
 kernelcache from Apple's firmware CDN and caches it under the app's Caches
 directory. A bundled `kernelcache.<profile>` or `kernelcache` resource can be
-used for offline runs. In either case the resolver checks the kernel UUID (or
-the running `kern.version` when UUID access is restricted) and then checks the
-static kernel base against the exact Terminus target profile.
+used for offline runs. Profiles that seal an exact kernelcache SHA-256 (the
+vPhone guest profile) never commit that proprietary image: provision it
+out-of-band as `kernelcache.<profile>` (raw or `.gz`, for example
+`kernelcache.iphone99,11-24a446-vresearch1`, optionally `.gz`) in the app's Documents
+directory (accessible through Files because the app enables file sharing), as
+`Library/Caches/Kernelcaches/kernelcache.<profile>.im4p`, or with an explicit
+`KRW_KERNELCACHE_PATH` / `--kernelcache-path=` path. Gzipped images are
+decompressed into Caches and the sealed SHA-256 is verified before resolution;
+missing or mismatched images fail closed. In all cases the resolver checks the
+kernel UUID (or the running `kern.version` when UUID access is restricted) and
+then checks the static kernel base against the exact Terminus target profile.
 
 The LZFSE disclosure is fixed in iOS 27.3. Terminus's supported 27.0 through
 27.2.1 builds remain in range; a fixed build fails closed after the trigger
@@ -106,6 +114,7 @@ Terminus has been tested on these device/build pairs:
 | iPhone SE (2nd generation, `iPhone12,8`) | 27.2.1 | `24B156` |
 | iPhone 18 Pro (`iPhone19,2`) | 27.0.1 | `24A446` |
 | iPhone Duo (`iPhone19,4`) | 27.1 | `24A94425` |
+| vPhone guest (`iPhone99,11`, Anvil) | 27.0.1 userland / 27.2 `VRESEARCH1` kernel | `24A446` |
 
 One additional exact-build profile is present in the runtime table but has not
 been validated on hardware yet:
@@ -129,6 +138,29 @@ before ANE initialization.
 The `iPhone19,2` / `24A446` profile is runtime-validated on iPhone 18 Pro. Its
 `arm64e.x1` kernel layout, H18 carrier planes, scratch window, standard kernel
 I/O proof and acknowledged bulk session were all verified on the exact build.
+
+The `iPhone99,11` / `24A446` profile is runtime-validated on the Anvil vPhone
+guest, which presents the original vPhone600 / `iPhone99,11` identity while
+running the 27.0.1 userland and cloudOS 27.2 `VRESEARCH1` kernel. The app seals
+`kern.version`, the kernel UUID when readable and the SHA-256 of the
+out-of-band provisioned exact kernelcache, then passes KASLR recovery and an
+explicitly gated aligned 8-byte read/write/restore proof. Because vPhone marks
+local tasks as platform binaries, this profile uses the exact `kern.hostname`
+buffer as its read result sink and restores the buffer and surrounding lock
+state before returning. The virtual ANE/hostname-readout path cannot reliably
+complete the full 13-byte unaligned/cross-qword proof within its carrier-load
+budget, so the vPhone row is gated to the aligned proof and does not advertise
+`UnalignedBufferIO`, `CrossQwordIO`, `CrossPageIO` or `NeighborPreserving`;
+profiles that advertise those bits still run and must pass the full unaligned
+13-byte cross-qword proof. Its fresh-scratch exact-zero path assumes the
+scratch window is zero at boot; a durable per-boot marker in the app's
+Documents directory fails closed if the same boot tries to consume that scratch
+a second time. Reboot the guest before rerunning the proof on the same boot.
+The vPhone row is selected by its runtime kernel version/UUID seal, and the
+seal is enforced even when only one row matches the machine/build pair: an older
+`iPhone99,11` / `24A446` guest on the cloudOS 26.4 kernel (Lemon) fails closed
+instead of selecting the vPhone row. Its `_ANEDeviceInfo.isVirtualMachine`
+workaround is gated to that profile only.
 
 ## Credits
 

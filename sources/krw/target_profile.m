@@ -2,6 +2,9 @@
 
 #import "krw.h"
 
+#import <string.h>
+#import <sys/sysctl.h>
+
 // Exact-build profiles only. A new entry is generated and validated off-device;
 // the app never guesses kernel addresses on an unknown target.
 static const KRWTargetProfile kProfiles[] = {
@@ -599,18 +602,194 @@ static const KRWTargetProfile kProfiles[] = {
             "2b75edc7f48c90260ede274c2934d835d4e3f9b918fd11e82a9aca9c5af44d63",
         .zeroMapCount = 1,
     },
+    {
+        // vPhone guest presenting the original vPhone600 / iPhone99,11
+        // identity (Anvil) on the 27.0.1 24A446 userland and cloudOS
+        // 27.2 VRESEARCH1 kernel. The exact
+        // kernelcache payload SHA-256 is sealed below; the proprietary image
+        // is provisioned out-of-band and never committed to this repository.
+        .identifier = "iphone99,11-24a446-vresearch1",
+        .machine = "iPhone99,11",
+        .build = "24A446",
+        // The runtime kernel version and UUID seal disambiguate this row from
+        // an old iPhone99,11/24A446 guest on the cloudOS 26.4 kernel (Lemon):
+        // a single sealed candidate still has to pass the seal, and a
+        // mismatch fails closed instead of selecting the first row.
+        .requiredKernelVersionSubstring =
+            "root:xnu-13432.42.3~28/RELEASE_ARM64_VRESEARCH1",
+        .requiredKernelUUID = "1B105A34-88BB-3EC3-BD36-16E6A2851616",
+        .kernelcacheSHA256 =
+            "6800d19bad09f650d197dcadaad21048f2ee930ccf1bf38faef64d9a08282224",
+        .patchANEDeviceInfoIsVirtualMachine = 1,
+        // The vPhone virtual ANE/hostname-readout path cannot reliably
+        // complete the full 13-byte unaligned/cross-qword proof within its
+        // carrier-load budget, so it is explicitly gated to the aligned
+        // 8-byte proof below and does not advertise the unaligned/cross-qword
+        // capability bits.
+        .capabilities = KRWCapabilityBootKCRead |
+            KRWCapabilityBootKCWrite |
+            KRWCapabilityExactRelayRestore |
+            KRWCapabilityTransientZeroWrite |
+            KRWCapabilityArbitraryMappedRead |
+            KRWCapabilityArbitraryMappedWrite |
+            KRWCapabilityPersistentLifecycle,
+        .staticKernelBase = 0xfffffe0007008000ULL,
+        .imageSize = 0x2b34000ULL,
+        // The tracer ring starts at the same address as the first 0x3000
+        // bytes of the graphics debug record array; that array has no
+        // callers/fixup references and its runtime count is zero, so the
+        // composed write/read setup resets the overlapping counter first.
+        .traceRingBase = 0xfffffe0009afcf30ULL,
+        .traceRingCounter = 0xfffffe0009b14f30ULL,
+        .scratchBase = 0xfffffe0009afcf30ULL,
+        .scratchSize = 0x3000ULL,
+        .textExecBase = 0xfffffe0008f00000ULL,
+        .textExecProbeSize = 0x100000ULL,
+        // host_statistics64 cache table at 0xfffffe00099900c8, stride 0x28.
+        // Entry 1 (HOST_VM_INFO64) points at 0xfffffe0009a1b668; flavor 3
+        // selects entry 7 and flavor 5 selects entry 2.
+        .hostVMInfo64ControlBase = 0xfffffe00099900f0ULL,
+        .hostVMInfo64DataBase = 0xfffffe0009a1b668ULL,
+        .hostVMInfo64Size = 0x1a0,
+        // vPhone's trust-cache bypass marks local tasks as platform binaries,
+        // so host_statistics64 skips its rate-limit cache. Use the exact
+        // kern.hostname BSS buffer as the read result sink and read it back
+        // through sysctl; the readout path restores its surrounding fields,
+        // including the hostname lock at hostname-8, before returning.
+        .hostnameReadoutBase = 0xfffffe0009a176e0ULL,
+        .bulkReadControlBase = 0xfffffe00099901e0ULL,
+        .bulkReadDataBase = 0xfffffe0009a1b904ULL,
+        .bulkReadFlavor = 3,
+        .bulkReadCount = 4,
+        .bulkReadAckControlBase = 0xfffffe0009990118ULL,
+        .bulkReadAckDataBase = 0xfffffe0009a1b808ULL,
+        .bulkReadAckFlavor = 5,
+        .bulkReadAckCount = 12,
+        // The H16 parser caller retains the legacy x27 result sink at
+        // planes 235/236 and the legacy post-object pair offset.
+        .readPostObjectLinkOffset = 0,
+        .readSinkLowPlane = 235,
+        .readSinkHighPlane = 236,
+        .hwxCPUSubtype = 10,
+        .readTemplate = "read_template",
+        .readTemplateSize = 65536,
+        .readTemplateSHA256 =
+            "40105d616b233d7cc629b5ab58f213d419ae00c2840d3d5771ce337b08cb1e24",
+        .writeTemplate = "write_max_template",
+        .writeTemplateSize = 81920,
+        .writeTemplateSHA256 =
+            "e42142a4703dc6f575eda8ce3b3044a77a4b35b51b22a731455c3585d188e280",
+        // The H16 UMAX store dereferences the consumer's saved x25 at
+        // immediate-frame offset 0x268, which is planes 91/92 (the 93/94
+        // pair lands at saved x24 offset 0x270 instead).
+        .writeLowPlane = 91,
+        .writeHighPlane = 92,
+        .exactBindVectorOffset = 0x160,
+        // Validated with a separate descriptor vector so the fresh-scratch
+        // read links never alias the exact-write output vector.
+        .exactDescriptorVectorOffset = 0x2780,
+        // This H16 build reloads the caller's procedure pointer from
+        // [sp,#0x1e8] (not the donor's [sp,#0xe0]). Relative to the PlanarMap
+        // helper's final sp that slot is 0x498, i.e. planes 231/232.
+        .exactCallerProcedureLowPlane = 231,
+        // The native zero template overwrites saved x29, but this build's
+        // consumer zeroes with sp-relative addressing and never reads x29.
+        // Use the exact-write graph for exact zeroes.  Each exact load appends
+        // a log record, so let the fake procedure's log vector start empty and
+        // grow a real heap buffer instead of freeing scratch log storage.
+        .exactCarrierFeatures = KRWExactCarrierFeatureZeroViaExact |
+            KRWExactCarrierFeatureHeapLogVector,
+        .proofAlignedOnly = 1,
+        .exactWriteTemplate = "write_exact6_template",
+        .exactWriteTemplateSize = 81920,
+        .exactWriteTemplateSHA256 =
+            "8c176a4379c7c7ad30558ba5452c3f1f573f7b3bb430ddff48ae14a08cc8b636",
+        // The vPhone H16 consumer zeroes its local buffer with sp-relative
+        // addressing (str xzr,[sp,#0x1c0]) instead of the donor's
+        // stur xzr,[x29,#-0x80], so the legacy 105/106 x29 overwrite cannot
+        // redirect it. The exact-write carrier is therefore used for exact
+        // values (including zero). Its fresh-scratch optimization assumes the
+        // scratch window is zero at boot; a per-boot marker fails closed if
+        // the guest tries to reuse it before rebooting. Keep the verified
+        // template here for scalar validation and non-destructive probes.
+        .zeroTemplate = "zero_template",
+        .zeroTemplateSize = 65536,
+        .zeroTemplateSHA256 =
+            "2b75edc7f48c90260ede274c2934d835d4e3f9b918fd11e82a9aca9c5af44d63",
+        .zeroMapCount = 1,
+    },
 };
+
+static NSString *KRWProfileSysctlString(const char *name) {
+    size_t size = 0;
+    if (sysctlbyname(name, NULL, &size, NULL, 0) != 0 || size == 0) {
+        return nil;
+    }
+    NSMutableData *data = [NSMutableData dataWithLength:size];
+    if (sysctlbyname(name, data.mutableBytes, &size, NULL, 0) != 0) {
+        return nil;
+    }
+    const char *bytes = data.bytes;
+    if (!bytes || bytes[0] == '\0') return nil;
+    return [NSString stringWithUTF8String:bytes];
+}
+
+static BOOL KRWProfileRuntimeSealMatches(const KRWTargetProfile *profile) {
+    if (!profile->requiredKernelVersionSubstring &&
+        !profile->requiredKernelUUID) {
+        return YES;
+    }
+    if (profile->requiredKernelVersionSubstring) {
+        NSString *version = KRWProfileSysctlString("kern.version");
+        const char *utf8 = version.UTF8String;
+        if (!utf8 || !strstr(utf8,
+                profile->requiredKernelVersionSubstring)) {
+            return NO;
+        }
+    }
+    if (profile->requiredKernelUUID) {
+        NSString *uuid = KRWProfileSysctlString("kern.uuid");
+        if (uuid.length && [uuid caseInsensitiveCompare:
+                @(profile->requiredKernelUUID)] != NSOrderedSame) {
+            return NO;
+        }
+    }
+    return YES;
+}
 
 const KRWTargetProfile *KRWTargetProfileFind(NSString *machine,
                                              NSString *build) {
+    const KRWTargetProfile *sealedMatch = NULL;
+    const KRWTargetProfile *unsealedMatch = NULL;
+    NSUInteger sealedCount = 0;
+    NSUInteger unsealedCount = 0;
     for (size_t i = 0; i < sizeof(kProfiles) / sizeof(kProfiles[0]); ++i) {
         const KRWTargetProfile *profile = &kProfiles[i];
-        if ([machine isEqualToString:@(profile->machine)] &&
-            [build isEqualToString:@(profile->build)]) {
-            return profile;
+        if (![machine isEqualToString:@(profile->machine)] ||
+            ![build isEqualToString:@(profile->build)]) {
+            continue;
+        }
+        const BOOL hasRuntimeSeal =
+            profile->requiredKernelVersionSubstring != NULL ||
+            profile->requiredKernelUUID != NULL;
+        if (hasRuntimeSeal) {
+            ++sealedCount;
+            if (KRWProfileRuntimeSealMatches(profile)) {
+                if (sealedMatch) return NULL;
+                sealedMatch = profile;
+            }
+        } else {
+            ++unsealedCount;
+            if (!unsealedMatch) unsealedMatch = profile;
         }
     }
-    return NULL;
+    // When any candidate carries a runtime seal, only the unique row whose
+    // seal matches the running kernel may be selected; fail closed on zero or
+    // multiple matches instead of taking the first table entry. This also
+    // applies when only one row exists for the machine/build pair, so an old
+    // iPhone99,11/24A446 guest on another kernel cannot select the vPhone row.
+    if (sealedCount > 0) return sealedMatch;
+    return unsealedCount == 1 ? unsealedMatch : NULL;
 }
 
 NSString *KRWTargetProfileName(const KRWTargetProfile *profile) {

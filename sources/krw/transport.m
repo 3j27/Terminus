@@ -5,6 +5,7 @@
 #import <fcntl.h>
 #import <mach/mach_time.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 #import <stdio.h>
 #import <sys/sysctl.h>
 #import <unistd.h>
@@ -17,6 +18,28 @@ static const int64_t KRWUnloadDelayNS = 1500 * NSEC_PER_MSEC;
 static const NSTimeInterval KRWLoadAdmissionTimeout = 30.0;
 static const NSTimeInterval KRWCloneLoadTimeout = 60.0;
 static BOOL gKRWLoadJournalBuffered = NO;
+static BOOL gKRWIsVirtualMachinePatched = NO;
+
+// vPhone presents itself as a virtual machine through _ANEDeviceInfo, which
+// makes the ANE framework reject otherwise valid precompiled carriers before
+// they reach the driver.  This workaround is gated by the selected profile's
+// patchANEDeviceInfoIsVirtualMachine flag (only the vPhone guest sets it), so
+// physical targets never mutate the shared class method.
+static BOOL KRWIsVirtualMachine(id self, SEL _cmd) {
+    (void)self;
+    (void)_cmd;
+    return NO;
+}
+
+static void KRWPatchANEDeviceInfo(void) {
+    Class cls = NSClassFromString(@"_ANEDeviceInfo");
+    if (!cls) return;
+    Method method = class_getClassMethod(
+        cls, NSSelectorFromString(@"isVirtualMachine"));
+    if (!method) return;
+    method_setImplementation(method, (IMP)KRWIsVirtualMachine);
+    gKRWIsVirtualMachinePatched = YES;
+}
 // The socket bootstrap keeps load records in order and syncs them after each
 // completed kernel read. Both fields are protected by KRWLoadJournalLock().
 static BOOL gKRWLoadJournalBatched = NO;
@@ -532,6 +555,9 @@ static BOOL KRWDirectLoadClonedModel(
                 "/System/Library/PrivateFrameworks/AppleNeuralEngine.framework/AppleNeuralEngine",
                 RTLD_NOW | RTLD_LOCAL);
         }
+        if (_framework && _patchANEDeviceInfoIsVirtualMachine) {
+            KRWPatchANEDeviceInfo();
+        }
         Class clientClass = NSClassFromString(@"_ANEClient");
         Class qosClass = NSClassFromString(@"_ANEQoSMapper");
         _modelClass = NSClassFromString(@"_ANEModel");
@@ -612,8 +638,9 @@ static BOOL KRWDirectLoadClonedModel(
         _lastUnloadFailure = nil;
         KRWResetLoadJournal();
         KRWAppendLoadJournal([NSString stringWithFormat:
-            @"TRANSPORT_START qos=%u mode=%@", _qos,
-            _useH12CloneTransport ? @"h12-compiler-clone" : @"direct"]);
+            @"TRANSPORT_START qos=%u mode=%@ vmfix=%d", _qos,
+            _useH12CloneTransport ? @"h12-compiler-clone" : @"direct",
+            gKRWIsVirtualMachinePatched]);
         _started = YES;
         return YES;
     }

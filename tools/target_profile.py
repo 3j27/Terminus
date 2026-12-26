@@ -22,6 +22,8 @@ HOST_STATS_LEGACY_SIGNATURE = bytes.fromhex("08058052e97ea89b")
 HOST_STATS_X1_HEAD = 0x2A1703E8  # mov w8, w23
 HOST_STATS_X1_STRIDE = 0x5280050A  # mov w10, #0x28
 HOST_STATS_X1_MADDPT = 0x9B6A2508  # maddpt x8, x8, x10, x9
+HOST_STATS_X1_UMULL_HEAD = 0x52800508  # mov w8, #0x28
+HOST_STATS_X1_UMULL = 0x9BA87EEA  # umull x10, w23, w8
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,53 @@ def adrp_add_address(pc: int, adrp: int, add: int) -> int:
     return (page + immediate) & 0xFFFFFFFFFFFFFFFF
 
 
+def top_level_text_vmaddr(blob: bytes) -> int:
+    for cursor, cmd, _ in load_commands(blob, 0):
+        if cmd != LC_SEGMENT_64:
+            continue
+        name_raw, vmaddr, _, _, _ = struct.unpack_from(
+            "<16sQQQQ", blob, cursor + 8
+        )
+        if name_raw.split(b"\0", 1)[0] == b"__TEXT":
+            return vmaddr
+    raise ValueError("kernelcache has no top-level __TEXT segment")
+
+
+def kernel_read(blob: bytes, kernel: Image, address: int, size: int) -> bytes:
+    for segment in kernel.segments:
+        if (segment.vmaddr <= address and
+                address + size <= segment.vmaddr + segment.filesize):
+            offset = segment.fileoff + (address - segment.vmaddr)
+            return blob[offset : offset + size]
+    raise ValueError(f"address 0x{address:x} is outside file-backed kernel data")
+
+
+def resolve_prelink_pointer(blob: bytes, kernel: Image, image_base: int,
+                            address: int) -> int:
+    raw = struct.unpack("<Q", kernel_read(blob, kernel, address, 8))[0]
+    if raw & 0xFFFF000000000000 == 0xFFFF000000000000:
+        target = raw
+    else:
+        # arm64e chained-rebase pointers keep the 43-bit image-relative target
+        # in the low bits and next/high8 metadata above it.
+        target = image_base + (raw & 0x7FFFFFFFFFF)
+    if not any(segment.vmaddr <= target < segment.vmaddr + segment.vmsize
+               for segment in kernel.segments):
+        raise ValueError(
+            f"resolved pointer 0x{target:x} from 0x{address:x} "
+            "is outside the kernel image"
+        )
+    return target
+
+
+def host_stats_cache_entry(blob: bytes, kernel: Image, image_base: int,
+                           table_base: int, index: int) -> tuple[int, int, int]:
+    entry = table_base + index * 0x28
+    data = resolve_prelink_pointer(blob, kernel, image_base, entry + 0x18)
+    count = struct.unpack("<I", kernel_read(blob, kernel, entry + 0x20, 4))[0]
+    return entry, data, count
+
+
 def find_host_stats(blob: bytes, text: Segment) -> tuple[int, int, int, str]:
     code = blob[text.fileoff : text.fileoff + text.filesize]
     hits: list[tuple[int, int, int, str]] = []
@@ -147,18 +196,27 @@ def find_host_stats(blob: bytes, text: Segment) -> tuple[int, int, int, str]:
         cursor += 4
 
     for offset in range(20, len(code) - 20, 4):
-        if (u32(code, offset) != HOST_STATS_X1_HEAD or
-                u32(code, offset + 12) != HOST_STATS_X1_STRIDE or
-                u32(code, offset + 16) != HOST_STATS_X1_MADDPT):
-            continue
-        pc = text.vmaddr + offset
-        cache = adrp_add_address(
-            pc + 4, u32(code, offset + 4), u32(code, offset + 8)
-        )
-        lock = adrp_add_address(
-            pc - 20, u32(code, offset - 20), u32(code, offset - 16)
-        )
-        hits.append((pc, cache + 0x28, lock + 8, "maddpt"))
+        if (u32(code, offset) == HOST_STATS_X1_HEAD and
+                u32(code, offset + 12) == HOST_STATS_X1_STRIDE and
+                u32(code, offset + 16) == HOST_STATS_X1_MADDPT):
+            pc = text.vmaddr + offset
+            cache = adrp_add_address(
+                pc + 4, u32(code, offset + 4), u32(code, offset + 8)
+            )
+            lock = adrp_add_address(
+                pc - 20, u32(code, offset - 20), u32(code, offset - 16)
+            )
+            hits.append((pc, cache + 0x28, lock + 8, "maddpt"))
+        elif (u32(code, offset) == HOST_STATS_X1_UMULL_HEAD and
+                u32(code, offset + 12) == HOST_STATS_X1_UMULL):
+            pc = text.vmaddr + offset
+            cache = adrp_add_address(
+                pc + 4, u32(code, offset + 4), u32(code, offset + 8)
+            )
+            lock = adrp_add_address(
+                pc - 20, u32(code, offset - 20), u32(code, offset - 16)
+            )
+            hits.append((pc, cache + 0x28, lock + 8, "umull_w8"))
 
     if len(hits) != 1:
         raise ValueError(f"HOST_VM_INFO64 signature count is {len(hits)}, expected 1")
@@ -208,6 +266,35 @@ def derive(blob: bytes, machine: str, build: str,
                    for segment in writable):
             raise ValueError(f"{label} is outside writable kernel segments")
 
+    image_base = top_level_text_vmaddr(blob)
+    table_base = host_control - 0x28
+    host_entry, resolved_host, host_count = host_stats_cache_entry(
+        blob, kernel, image_base, table_base, 1
+    )
+    if host_entry != host_control or resolved_host != host_data:
+        raise ValueError("HOST_VM_INFO64 cache entry does not match host stats")
+    if host_count != 0x68:
+        raise ValueError(f"HOST_VM_INFO64 count is 0x{host_count:x}, expected 0x68")
+    # host_statistics64 flavor 3/count 4 selects table entry 7 and flavor
+    # 5/count 12 selects entry 2. Both are chained-rebase pointers into
+    # __BOOTDATA/__DATA and must be resolved against the top-level image base.
+    bulk_read_control, bulk_read_data, bulk_read_count = (
+        host_stats_cache_entry(blob, kernel, image_base, table_base, 7)
+    )
+    bulk_ack_control, bulk_ack_data, bulk_ack_count = (
+        host_stats_cache_entry(blob, kernel, image_base, table_base, 2)
+    )
+    if bulk_read_count != 4 or bulk_ack_count != 12:
+        raise ValueError(
+            "bulk cache counts changed: "
+            f"flavor3={bulk_read_count} flavor5={bulk_ack_count}"
+        )
+    for label, address in (("bulk read data", bulk_read_data),
+                           ("bulk ack data", bulk_ack_data)):
+        if not any(segment.vmaddr <= address < segment.vmaddr + segment.vmsize
+                   for segment in writable):
+            raise ValueError(f"{label} is outside writable kernel segments")
+
     result: dict[str, object] = {
         "schema": 1,
         "status": "candidate",
@@ -225,10 +312,26 @@ def derive(blob: bytes, machine: str, build: str,
             "host_vm_info64_control_base": f"0x{host_control:016x}",
             "host_vm_info64_data_base": f"0x{host_data:016x}",
             "host_vm_info64_size": "0x1a0",
+            "bulk_read_control_base": f"0x{bulk_read_control:016x}",
+            "bulk_read_data_base": f"0x{bulk_read_data:016x}",
+            "bulk_read_flavor": 3,
+            "bulk_read_count": bulk_read_count,
+            "bulk_read_ack_control_base": f"0x{bulk_ack_control:016x}",
+            "bulk_read_ack_data_base": f"0x{bulk_ack_data:016x}",
+            "bulk_read_ack_flavor": 5,
+            "bulk_read_ack_count": bulk_ack_count,
         },
         "evidence": {
             "host_stats_signature": f"0x{signature:016x}",
             "host_stats_variant": host_variant,
+            "prelink_image_base": f"0x{image_base:016x}",
+            "host_cache_counts": {
+                "host_vm_info64": host_count,
+                "bulk": bulk_read_count,
+                "read_ack": bulk_ack_count,
+            },
+            "bulk_flavor_3_table_index": 7,
+            "bulk_flavor_5_table_index": 2,
             "graphics_data_base": f"0x{graphics_data.vmaddr:016x}",
             "graphics_data_size": f"0x{graphics_data.vmsize:x}",
             "trace_ring_offset": "0x4a28",

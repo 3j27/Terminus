@@ -18,6 +18,10 @@ NS_ASSUME_NONNULL_BEGIN
 @interface KRWTransport : NSObject
 
 @property(nonatomic, readonly) unsigned int qos;
+// Explicit opt-in from the selected target profile.  Only the vPhone guest
+// profile needs to mask _ANEDeviceInfo.isVirtualMachine so precompiled
+// carriers reach the driver; physical profiles leave the shared class alone.
+@property(nonatomic) BOOL patchANEDeviceInfoIsVirtualMachine;
 
 - (BOOL)startWithError:(NSError **)error;
 - (nullable KRWModelLoadResult *)loadModelData:(NSData *)data

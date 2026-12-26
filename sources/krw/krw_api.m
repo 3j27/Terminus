@@ -92,6 +92,12 @@ static int RunProofLocked(void) {
     BOOL proofPassed = bulkProof ?
             [gContext runBulkProbeWithError:&proofError] :
             [gContext runProofWithError:&proofError];
+    NSError *readoutRestoreError = nil;
+    if (![gContext restoreHostnameReadoutIfNeededWithError:
+            &readoutRestoreError] && proofPassed) {
+        proofPassed = NO;
+        proofError = readoutRestoreError;
+    }
     if (bulkProof && proofPassed) {
         [gContext recordAPIEvent:@"KRW_API PROOF_BULK END"];
     }
