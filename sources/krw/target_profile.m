@@ -620,7 +620,7 @@ static const KRWTargetProfile kProfiles[] = {
             "root:xnu-13432.42.3~28/RELEASE_ARM64_VRESEARCH1",
         .requiredKernelUUID = "1B105A34-88BB-3EC3-BD36-16E6A2851616",
         .kernelcacheSHA256 =
-            "1081476efba81f6e8541f417c68b00491184b4d2902ffc9a6ac55cc69a0b3ae8",
+            "e98a1e3d7689012b3d1864cf1e82d28a0199ba29ad0f8f5641161ea49174e657",
         .patchANEDeviceInfoIsVirtualMachine = 1,
         // The vPhone virtual ANE/hostname-readout path cannot reliably
         // complete the full 13-byte unaligned/cross-qword proof within its

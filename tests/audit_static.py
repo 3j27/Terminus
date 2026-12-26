@@ -70,12 +70,12 @@ def main() -> None:
         ):
             assert removed not in vphone_caps
         assert ".kernelcacheSHA256 =" in vphone
-        assert "1081476efba81f6e8541f417c68b00491184b4d2902ffc9a6ac55cc69a0b3ae8" in vphone
+        assert "e98a1e3d7689012b3d1864cf1e82d28a0199ba29ad0f8f5641161ea49174e657" in vphone
         profile = json.loads(
             (ROOT / "device_profiles" / f"{identifier}.json").read_text()
         )
         assert profile["machine"] == machine
-        assert profile["kernel_sha256"] == "1081476efba81f6e8541f417c68b00491184b4d2902ffc9a6ac55cc69a0b3ae8"
+        assert profile["kernel_sha256"] == "e98a1e3d7689012b3d1864cf1e82d28a0199ba29ad0f8f5641161ea49174e657"
         assert "krw_probe_transcript" not in json.dumps(profile)
     # A single sealed candidate must still fail closed on a runtime seal
     # mismatch (for example an iPhone18,4/24A446 guest on another kernel).

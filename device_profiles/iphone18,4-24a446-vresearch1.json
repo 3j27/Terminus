@@ -87,7 +87,7 @@
     "trace_counter_offset": "0x1ca28",
     "trace_ring_offset": "0x4a28"
   },
-  "kernel_sha256": "1081476efba81f6e8541f417c68b00491184b4d2902ffc9a6ac55cc69a0b3ae8",
+  "kernel_sha256": "e98a1e3d7689012b3d1864cf1e82d28a0199ba29ad0f8f5641161ea49174e657",
   "machine": "iPhone18,4",
   "notes": [
     "Derived from the exact booted cloudOS 27.2 VRESEARCH1 kernelcache for the Anvil vPhone guest (iPhone18,4 27.0.1 24A446 userland with D23AP identity in its installed device tree). The proprietary kernelcache is not committed; provision the exact image out-of-band and the profile seals its SHA-256 before use.",
