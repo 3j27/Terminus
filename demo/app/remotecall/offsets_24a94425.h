@@ -208,6 +208,7 @@ typedef enum {
     KRWDuoRemoteCallTargetUnsupported = 0,
     KRWDuoRemoteCallTarget24A94425,
     KRWDuoRemoteCallTarget24A446,
+    KRWDuoRemoteCallTargetVPhone24A446,
 } KRWDuoRemoteCallTarget;
 
 static inline int KRWDuoSystemValueEquals(const char *name,
@@ -223,6 +224,18 @@ static inline int KRWDuoSystemValueEquals(const char *name,
     return strcmp(value, expected) == 0;
 }
 
+static inline int KRWDuoSystemValueContains(const char *name,
+                                            const char *needle)
+{
+    char value[256] = {0};
+    size_t size = sizeof(value);
+    if (sysctlbyname(name, value, &size, NULL, 0) != 0 || size == 0) {
+        return 0;
+    }
+    value[sizeof(value) - 1] = '\0';
+    return strstr(value, needle) != NULL;
+}
+
 static inline KRWDuoRemoteCallTarget KRWDuoRemoteCallCurrentTarget(void)
 {
     static dispatch_once_t once;
@@ -234,6 +247,11 @@ static inline KRWDuoRemoteCallTarget KRWDuoRemoteCallCurrentTarget(void)
         } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone19,2") &&
                    KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
             target = KRWDuoRemoteCallTarget24A446;
+        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone18,4") &&
+                   KRWDuoSystemValueEquals("kern.osversion", "24A446") &&
+                   KRWDuoSystemValueContains("kern.version",
+                                             "RELEASE_ARM64_VRESEARCH1")) {
+            target = KRWDuoRemoteCallTargetVPhone24A446;
         } else {
             target = KRWDuoRemoteCallTargetUnsupported;
         }
@@ -256,6 +274,36 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
             offsets.allproc = UINT64_C(0xfffffe000b7c8840);
             offsets.pid_hash_descriptor = UINT64_C(0xfffffe000b87f948);
             offsets.platform_task_policy = UINT64_C(0xfffffe0007ee4d88);
+        });
+        return &offsets;
+    }
+    if (target == KRWDuoRemoteCallTargetVPhone24A446) {
+        static dispatch_once_t once;
+        static KRWDuoRemoteCallOffsets offsets;
+        dispatch_once(&once, ^{
+            // Anvil vPhone: iPhone18,4/D23AP on iOS 27.0.1 24A446 userland
+            // with the cloudOS 27.2 VRESEARCH1 kernel.  Struct layout follows
+            // the H18 27.2 arm64e.x1
+            // family; the PID hash descriptor was derived from the exact
+            // proc_find code at 0x9418b50.
+            offsets = kKRWDuoRemoteCallOffsets24A94425;
+            offsets.allproc = 0;
+            offsets.pid_hash_descriptor = UINT64_C(0xfffffe0009a54e88);
+            offsets.platform_task_policy = 0;
+            offsets.task_shared_region_slide = 0x640;
+            offsets.thread_control_port = 0x458;
+            offsets.thread_t_tro = 0x420;
+            offsets.thread_task_threads = 0x410;
+            offsets.thread_mutex_lck_mtx_data = 0x448;
+            offsets.thread_ctid = 0x4f8;
+            offsets.thread_ipc_active = 0x43b;
+            offsets.thread_ast = 0x43c;
+            offsets.thread_size = 0x5e0;
+            offsets.thread_zone_element_size = 0x7e0;
+            offsets.thread_mach_exc_os_reason = 0x3c0;
+            offsets.thread_mach_exc_type = 0x3c4;
+            offsets.thread_mach_exc_code = 0x3c8;
+            offsets.thread_mach_exc_subcode = 0x3d0;
         });
         return &offsets;
     }

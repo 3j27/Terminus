@@ -79,26 +79,26 @@
     "hwx_cpu_subtype": 10,
     "kern_uuid": "1B105A34-88BB-3EC3-BD36-16E6A2851616",
     "kernel_version_seal": "root:xnu-13432.42.3~28/RELEASE_ARM64_VRESEARCH1",
-    "kernelcache_provisioning": "proprietary kernelcache is not committed; provision exact raw or gzipped image out-of-band at Documents/kernelcache.iphone99,11-24a446-vresearch1(.gz), Library/Caches/Kernelcaches/kernelcache.iphone99,11-24a446-vresearch1.im4p, or via KRW_KERNELCACHE_PATH/--kernelcache-path=; SHA-256 is sealed by the profile",
+    "kernelcache_provisioning": "proprietary kernelcache is not committed; provision exact raw or gzipped image out-of-band at Documents/kernelcache.iphone18,4-24a446-vresearch1(.gz), Library/Caches/Kernelcaches/kernelcache.iphone18,4-24a446-vresearch1.im4p, or via KRW_KERNELCACHE_PATH/--kernelcache-path=; SHA-256 is sealed by the profile",
     "prelink_image_base": "0xfffffe0007004000",
-    "profile_selection": "runtime kern.version substring and kern.uuid seal disambiguate this vPhone row from older iPhone99,11/24A446 guests running the cloudOS 26.4 kernel (Lemon)",
+    "profile_selection": "runtime kern.version substring and kern.uuid seal disambiguate this vPhone row from the physical iPhone Air 24A437 profile and any other iPhone18,4/24A446 guest running another kernel",
     "proof_mode": "explicit aligned 8-byte profile gate (proofAlignedOnly=1); UnalignedBufferIO/CrossQwordIO/CrossPageIO/NeighborPreserving capabilities are not advertised on this virtual ANE/hostname-readout profile",
     "scratch_derivation": "first 0x3000 bytes of IOMobileGraphicsFamily iomfb_debug_records; tracer_t::set_line has no callers/fixup references and runtime count/records are zero, so the overlapping trace ring counter is reset by read setup",
     "trace_counter_offset": "0x1ca28",
     "trace_ring_offset": "0x4a28"
   },
-  "kernel_sha256": "6800d19bad09f650d197dcadaad21048f2ee930ccf1bf38faef64d9a08282224",
-  "machine": "iPhone99,11",
+  "kernel_sha256": "1081476efba81f6e8541f417c68b00491184b4d2902ffc9a6ac55cc69a0b3ae8",
+  "machine": "iPhone18,4",
   "notes": [
-    "Derived from the exact booted cloudOS 27.2 VRESEARCH1 kernelcache for the Anvil vPhone guest (iPhone99,11 27.0.1 24A446 userland, original vPhone600 identity restored in its installed device tree). The proprietary kernelcache is not committed; provision the exact image out-of-band and the profile seals its SHA-256 before use.",
-    "The kernel addresses, plane geometry, templates and kernelcache SHA-256 are the exact cloudOS 27.2 24B115 VRESEARCH1 kernel geometry; this row selects hw.machine=iPhone99,11.",
-    "Runtime kernel version/UUID sealing disambiguates this row from older iPhone99,11/24A446 guests running the cloudOS 26.4 kernel (Lemon); a mismatched or unavailable kernel seal fails closed instead of selecting the first row."
+    "Derived from the exact booted cloudOS 27.2 VRESEARCH1 kernelcache for the Anvil vPhone guest (iPhone18,4 27.0.1 24A446 userland with D23AP identity in its installed device tree). The proprietary kernelcache is not committed; provision the exact image out-of-band and the profile seals its SHA-256 before use.",
+    "The kernel addresses, plane geometry, templates and kernelcache SHA-256 are the exact cloudOS 27.2 24B115 VRESEARCH1 kernel geometry; this row selects hw.machine=iPhone18,4 with the VRESEARCH1 kernel seal.",
+    "Runtime kernel version/UUID sealing disambiguates this row from the physical iPhone Air 24A437 profile and any other iPhone18,4/24A446 guest running another kernel; a mismatched or unavailable kernel seal fails closed instead of selecting the first row."
   ],
   "runtime_validated": true,
   "runtime_validation": {
-    "capabilities": "0x87b",
+    "capabilities": "0x187b",
     "date": "2026-12-26",
-    "environment": "Anvil vPhone guest: iPhone99,11 27.0.1 24A446 userland with restored vPhone600 identity and cloudOS 27.2 24B115 VRESEARCH1 kernel",
+    "environment": "Anvil vPhone guest: iPhone18,4/D23AP 27.0.1 24A446 userland with cloudOS 27.2 24B115 VRESEARCH1 kernel",
     "fresh_boot": true,
     "fresh_scratch_guard": "FRESH_SCRATCH GUARD PASS; same-boot second run rejected by krw-fresh-scratch.plist until guest reboot",
     "hostname_readout": {
@@ -117,7 +117,7 @@
       "kwrite": "KWRITE PASS 0xfffffe002941f740 size=0x8 aligned=1 neighbors=preserved restore=exact proof_mode=aligned-profile-gate"
     },
     "proof_mode": "aligned-profile-gate",
-    "proof_total_ms": 2009
+    "proof_total_ms": 3460
   },
   "schema": 1,
   "status": "runtime-validated",

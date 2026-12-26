@@ -1285,16 +1285,37 @@ void RCDuoWorkerIOServer(void) {
                 break;
             case RCDuoWorkerOpReadSessionBegin:
                 if (!request.address && !request.value && !request.length) {
-                    reply.status = krw_kread_bulk_session_begin();
-                    if (reply.status == KRWStatusOK)
-                        bulkSessionActive = YES;
+                    if ((krw_info().capabilities &
+                         KRWCapabilityNoBulkReadSession) != 0) {
+                        bulkSessionActive = NO;
+                        reply.status = KRWStatusOK;
+                        fprintf(stderr,
+                            "RC DUO WORKER_IO bulk_session=skipped profile=no-bulk using=kreadbuf\n");
+                    } else {
+                        int beginStatus = krw_kread_bulk_session_begin();
+                        if (beginStatus == KRWStatusOK) {
+                            bulkSessionActive = YES;
+                            reply.status = KRWStatusOK;
+                        } else {
+                            bulkSessionActive = NO;
+                            reply.status = KRWStatusOK;
+                            fprintf(stderr,
+                                "RC DUO WORKER_IO bulk_session=unavailable status=%d using=kreadbuf error=%s\n",
+                                beginStatus,
+                                krw_last_error().UTF8String ?: "unknown");
+                        }
+                    }
                 }
                 break;
             case RCDuoWorkerOpReadSessionEnd:
                 if (!request.address && !request.value && !request.length) {
-                    reply.status = krw_kread_bulk_session_end();
-                    if (reply.status == KRWStatusOK)
-                        bulkSessionActive = NO;
+                    if (bulkSessionActive) {
+                        reply.status = krw_kread_bulk_session_end();
+                        if (reply.status == KRWStatusOK)
+                            bulkSessionActive = NO;
+                    } else {
+                        reply.status = KRWStatusOK;
+                    }
                 }
                 break;
             case RCDuoWorkerOpClose:
@@ -1314,7 +1335,8 @@ void RCDuoWorkerIOServer(void) {
         if (!RCIOTransfer(client, &reply, sizeof(reply), YES)) break;
         if (request.operation == RCDuoWorkerOpClose) break;
     }
-    int sessionEnd = krw_kread_bulk_session_end();
+    int sessionEnd = bulkSessionActive ? krw_kread_bulk_session_end()
+                                       : KRWStatusOK;
     if (sessionEnd != KRWStatusOK) {
         fprintf(stderr,
             "RC DUO WORKER_IO final_read_session_end=%d error=%s\n",

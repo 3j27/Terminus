@@ -31,6 +31,9 @@ typedef NS_OPTIONS(uint64_t, KRWCapabilities) {
     // The session survives separate API calls. This bit does not mean ANE
     // has stopped or that reads and writes use a reusable carrier.
     KRWCapabilityPersistentLifecycle = 1ULL << 11,
+    // The profile uses a non-cache readout path and must not open the
+    // host_statistics64 acknowledgement/bulk cache session.
+    KRWCapabilityNoBulkReadSession = 1ULL << 12,
 };
 
 typedef struct {

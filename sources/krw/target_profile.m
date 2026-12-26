@@ -603,23 +603,24 @@ static const KRWTargetProfile kProfiles[] = {
         .zeroMapCount = 1,
     },
     {
-        // vPhone guest presenting the original vPhone600 / iPhone99,11
-        // identity (Anvil) on the 27.0.1 24A446 userland and cloudOS
-        // 27.2 VRESEARCH1 kernel. The exact
-        // kernelcache payload SHA-256 is sealed below; the proprietary image
-        // is provisioned out-of-band and never committed to this repository.
-        .identifier = "iphone99,11-24a446-vresearch1",
-        .machine = "iPhone99,11",
+        // vPhone guest presenting the iPhone18,4 / D23AP identity (Anvil)
+        // on the 27.0.1 24A446 userland and cloudOS 27.2 VRESEARCH1 kernel.
+        // The exact kernelcache payload SHA-256 is sealed below; the
+        // proprietary image is provisioned out-of-band and never committed to
+        // this repository.
+        .identifier = "iphone18,4-24a446-vresearch1",
+        .machine = "iPhone18,4",
         .build = "24A446",
         // The runtime kernel version and UUID seal disambiguate this row from
-        // an old iPhone99,11/24A446 guest on the cloudOS 26.4 kernel (Lemon):
-        // a single sealed candidate still has to pass the seal, and a
-        // mismatch fails closed instead of selecting the first row.
+        // the physical iPhone Air 24A437 profile and any other iPhone18,4/24A446
+        // guest on another kernel: a single sealed candidate still has to pass
+        // the seal, and a mismatch fails closed instead of selecting the first
+        // row.
         .requiredKernelVersionSubstring =
             "root:xnu-13432.42.3~28/RELEASE_ARM64_VRESEARCH1",
         .requiredKernelUUID = "1B105A34-88BB-3EC3-BD36-16E6A2851616",
         .kernelcacheSHA256 =
-            "6800d19bad09f650d197dcadaad21048f2ee930ccf1bf38faef64d9a08282224",
+            "1081476efba81f6e8541f417c68b00491184b4d2902ffc9a6ac55cc69a0b3ae8",
         .patchANEDeviceInfoIsVirtualMachine = 1,
         // The vPhone virtual ANE/hostname-readout path cannot reliably
         // complete the full 13-byte unaligned/cross-qword proof within its
@@ -632,7 +633,8 @@ static const KRWTargetProfile kProfiles[] = {
             KRWCapabilityTransientZeroWrite |
             KRWCapabilityArbitraryMappedRead |
             KRWCapabilityArbitraryMappedWrite |
-            KRWCapabilityPersistentLifecycle,
+            KRWCapabilityPersistentLifecycle |
+            KRWCapabilityNoBulkReadSession,
         .staticKernelBase = 0xfffffe0007008000ULL,
         .imageSize = 0x2b34000ULL,
         // The tracer ring starts at the same address as the first 0x3000
@@ -786,8 +788,8 @@ const KRWTargetProfile *KRWTargetProfileFind(NSString *machine,
     // When any candidate carries a runtime seal, only the unique row whose
     // seal matches the running kernel may be selected; fail closed on zero or
     // multiple matches instead of taking the first table entry. This also
-    // applies when only one row exists for the machine/build pair, so an old
-    // iPhone99,11/24A446 guest on another kernel cannot select the vPhone row.
+    // applies when only one row exists for the machine/build pair, so an
+    // iPhone18,4/24A446 guest on another kernel cannot select the vPhone row.
     if (sealedCount > 0) return sealedMatch;
     return unsealedCount == 1 ? unsealedMatch : NULL;
 }

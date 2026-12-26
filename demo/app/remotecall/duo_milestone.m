@@ -710,10 +710,66 @@ static BOOL RCResolveProcByPID(pid_t wanted, uint64_t slide,
     return NO;
 }
 
+static BOOL RCResolveProcByNameViaPIDHash(const char *wanted,
+                                           uint64_t slide,
+                                           uint64_t *procOut,
+                                           pid_t *pidOut,
+                                           NSError **error) {
+    const KRWDuoRemoteCallOffsets *o = &kKRWDuoRemoteCallOffsetsCurrent;
+    uint64_t descriptor = 0;
+    if (!RCRead64(o->pid_hash_descriptor + slide, &descriptor, error,
+                  @"PID hash descriptor")) return NO;
+    unsigned shift = (unsigned)((descriptor >> 48) & 0x3f);
+    if (shift < 32 || shift > 63) {
+        if (error) *error = RCError(21, @"invalid PID hash shift");
+        return NO;
+    }
+    uint64_t mask = UINT64_MAX >> shift;
+    if (mask < 7 || mask > UINT32_MAX || (mask & (mask + 1)) != 0) {
+        if (error) *error = RCError(22, @"invalid PID hash mask");
+        return NO;
+    }
+    uint64_t table = descriptor | UINT64_C(0x00ff000000000000);
+    if (!RCIsKernelPointer(table)) {
+        if (error) *error = RCError(23, @"invalid PID hash table");
+        return NO;
+    }
+    for (uint64_t index = 0; index <= mask; ++index) {
+        uint64_t rawLink = 0;
+        if (!RCRead64(table + index * sizeof(uint64_t), &rawLink, error,
+                      @"PID hash bucket")) return NO;
+        for (unsigned chain = 0; chain < 24 && rawLink; ++chain) {
+            uint64_t link = RCPointerForAccess(rawLink);
+            if (!RCIsKernelPointer(link) || link < o->proc_pid_hash_link) break;
+            uint64_t proc = link - o->proc_pid_hash_link;
+            char name[17] = {0};
+            uint32_t pid = 0;
+            if (!RCRead(proc + o->proc_name, name, sizeof(name) - 1, error,
+                        @"proc.p_comm") ||
+                !RCRead32(proc + o->proc_pid, &pid, error, @"proc.p_pid")) {
+                return NO;
+            }
+            if (strncmp(name, wanted, sizeof(name) - 1) == 0) {
+                *procOut = proc;
+                if (pidOut) *pidOut = (pid_t)pid;
+                return YES;
+            }
+            if (!RCRead64(link, &rawLink, error, @"PID hash next")) return NO;
+        }
+    }
+    if (error) *error = RCError(24, [NSString stringWithFormat:
+        @"process %s was absent from PID hash", wanted]);
+    return NO;
+}
+
 static BOOL RCResolveProcByName(const char *wanted, uint64_t slide,
                                 uint64_t *procOut, pid_t *pidOut,
                                 NSError **error) {
     const KRWDuoRemoteCallOffsets *o = &kKRWDuoRemoteCallOffsetsCurrent;
+    if (o->allproc == 0) {
+        return RCResolveProcByNameViaPIDHash(wanted, slide, procOut, pidOut,
+                                             error);
+    }
     uint64_t raw = 0;
     if (!wanted || !*wanted ||
         !RCRead64(o->allproc + slide, &raw, error,
@@ -748,8 +804,16 @@ static BOOL RCResolveProcByName(const char *wanted, uint64_t slide,
 static pid_t RCTargetPIDFromArguments(void) {
     NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
     NSUInteger index = [arguments indexOfObject:@"--rc-target-pid"];
-    if (index == NSNotFound || index + 1 >= arguments.count) return -1;
-    NSInteger value = arguments[index + 1].integerValue;
+    if (index != NSNotFound && index + 1 < arguments.count) {
+        NSInteger value = arguments[index + 1].integerValue;
+        return value > 1 && value <= INT32_MAX ? (pid_t)value : -1;
+    }
+    NSString *pidPath = [NSHomeDirectory()
+        stringByAppendingPathComponent:@"Documents/springboard.pid"];
+    NSString *text = [NSString stringWithContentsOfFile:pidPath
+                                               encoding:NSUTF8StringEncoding
+                                                  error:nil];
+    NSInteger value = text.integerValue;
     return value > 1 && value <= INT32_MAX ? (pid_t)value : -1;
 }
 
@@ -8838,8 +8902,9 @@ static BOOL RCDuoRemotePhasePause(
      * overlay can suspend SpringBoard past its watchdog deadline.  Reject
      * that phase before replying to the pending exception.  The overlay path
      * below commits through SpringBoard's restored outer run loop instead. */
-    if (KRWDuoRemoteCallCurrentTarget() ==
-            KRWDuoRemoteCallTarget24A446 &&
+    KRWDuoRemoteCallTarget commitTarget = KRWDuoRemoteCallCurrentTarget();
+    if ((commitTarget == KRWDuoRemoteCallTarget24A446 ||
+         commitTarget == KRWDuoRemoteCallTargetVPhone24A446) &&
         [phase isEqualToString:@"phase-3-commit"]) {
         if (error) *error = RCError(170,
             @"24A446 final nested run loop is disabled");

@@ -1273,6 +1273,17 @@ static BOOL KRWDirectLoadClonedModel(
                     options:options data:data url:url sequence:_sequence
                     tag:tag];
             } else {
+                /* Even a rejected parser load can leave an ANE model/resource
+                 * allocated in the guest ANE service.  Ask unloadModel to
+                 * release it before dropping our references. */
+                NSError *cleanupError = nil;
+                @try {
+                    ((BOOL (*)(id, SEL, id, id, unsigned int,
+                               NSError **))objc_msgSend)(
+                        _client, _unloadSelector, model, options, _qos,
+                        &cleanupError);
+                } @catch (__unused NSException *exception) {
+                }
                 for (id object in loadObjects) {
                     KRWRemoveHeldObject(_heldObjects, object);
                 }

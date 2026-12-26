@@ -1,5 +1,6 @@
 #import "demo_target.h"
 
+#import <string.h>
 #import <sys/sysctl.h>
 
 static NSString *SystemValue(const char *name)
@@ -34,6 +35,15 @@ RCDemoTarget RCDemoCurrentTarget(NSString **machineOut, NSString **buildOut)
     if ([machine isEqualToString:@"iPhone19,2"] &&
         [build isEqualToString:@"24A446"]) {
         return RCDemoTargetX1Phone24A446;
+    }
+    if ([machine isEqualToString:@"iPhone18,4"] &&
+        [build isEqualToString:@"24A446"]) {
+        char version[256] = {0};
+        size_t size = sizeof(version);
+        if (sysctlbyname("kern.version", version, &size, NULL, 0) == 0 &&
+            strstr(version, "RELEASE_ARM64_VRESEARCH1")) {
+            return RCDemoTargetX1Phone24A446;
+        }
     }
     return RCDemoTargetUnsupported;
 }

@@ -37,7 +37,7 @@ def main() -> None:
         ("iPhone12,8", "24A446"),
         ("iPhone18,4", "24A437"),
         ("iPhone19,2", "24A446"),
-        ("iPhone99,11", "24A446"),
+        ("iPhone18,4", "24A446"),
         ("iPhone19,4", "24A94425"),
         ("iPhone19,4", "24C65"),
     ):
@@ -45,7 +45,7 @@ def main() -> None:
         assert f'"{build}"' in profiles
 
     for identifier, machine in (
-        ("iphone99,11-24a446-vresearch1", "iPhone99,11"),
+        ("iphone18,4-24a446-vresearch1", "iPhone18,4"),
     ):
         start = profiles.index(f'"{identifier}"')
         vphone = profiles[start : profiles.index("\n};\n", start)]
@@ -70,15 +70,15 @@ def main() -> None:
         ):
             assert removed not in vphone_caps
         assert ".kernelcacheSHA256 =" in vphone
-        assert "6800d19bad09f650d197dcadaad21048f2ee930ccf1bf38faef64d9a08282224" in vphone
+        assert "1081476efba81f6e8541f417c68b00491184b4d2902ffc9a6ac55cc69a0b3ae8" in vphone
         profile = json.loads(
             (ROOT / "device_profiles" / f"{identifier}.json").read_text()
         )
         assert profile["machine"] == machine
-        assert profile["kernel_sha256"] == "6800d19bad09f650d197dcadaad21048f2ee930ccf1bf38faef64d9a08282224"
+        assert profile["kernel_sha256"] == "1081476efba81f6e8541f417c68b00491184b4d2902ffc9a6ac55cc69a0b3ae8"
         assert "krw_probe_transcript" not in json.dumps(profile)
     # A single sealed candidate must still fail closed on a runtime seal
-    # mismatch (for example an older iPhone99,11/24A446 cloudOS 26.4 guest).
+    # mismatch (for example an iPhone18,4/24A446 guest on another kernel).
     assert "matchCount <= 1" not in profiles
     assert "if (sealedCount > 0) return sealedMatch;" in profiles
 
@@ -109,8 +109,8 @@ def main() -> None:
     assert "kaslr_slide.c in Sources" in project
     assert "leak.c in Sources" in project
     assert "grabkernel.m in Sources" in project
-    assert "kernelcache.iphone99,11-24a446-vresearch1.gz" not in project
-    assert not (RESOURCES / "kernelcache.iphone99,11-24a446-vresearch1.gz").exists()
+    assert "kernelcache.iphone18,4-24a446-vresearch1.gz" not in project
+    assert not (RESOURCES / "kernelcache.iphone18,4-24a446-vresearch1.gz").exists()
     assert not any("kernelcache" in path.name for path in RESOURCES.iterdir())
 
     engine = read(KRW / "krw.m")
@@ -142,7 +142,7 @@ def main() -> None:
     assert "helped me exploit" not in readme
     assert readme.index("[Alfie CG]") > readme.index("### Additional credits")
     assert "out-of-band" in readme.lower()
-    assert "kernelcache.iphone99,11-24a446-vresearch1" in readme
+    assert "kernelcache.iphone18,4-24a446-vresearch1" in readme
     assert "iphone17,3" not in profiles
     assert "Anvil99" not in readme
     transport = read(KRW / "transport.m")
