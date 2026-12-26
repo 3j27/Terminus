@@ -107,6 +107,13 @@ Terminus has been tested on these device/build pairs:
 | iPhone 18 Pro (`iPhone19,2`) | 27.0.1 | `24A446` |
 | iPhone Duo (`iPhone19,4`) | 27.1 | `24A94425` |
 
+One additional exact-build profile is present in the runtime table but has not
+been validated on hardware yet:
+
+| Device | iOS version | Build | Status |
+| --- | --- | --- | --- |
+| iPhone Air (`iPhone18,4`) | 27.0 | `24A437` | Statically derived offsets and templates; hardware validation pending |
+
 Bringing up a target means deriving its kernel addresses, scratch and copyout
 layout, ANE subtype and plane geometry, then adapting native HWX carriers and
 validating their reads, writes and cleanup on hardware. Derivation records are
