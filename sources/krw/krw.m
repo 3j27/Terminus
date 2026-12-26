@@ -2910,6 +2910,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     if (![self zero64AtAddress:address loadResult:zeroLoadResult
                          error:error]) return NO;
     if (value == 0) return YES;
+    usleep(1200 * 1000);
     if (![self write64MaxAtAddress:address value:value
                         loadResult:maxLoadResult error:error]) return NO;
     [self emit:[NSString stringWithFormat:
@@ -3367,6 +3368,9 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     const uint64_t descriptorVector =
         base + ExactDescriptorVectorOffset(_profile);
     const uint64_t outputBegin = procedure + 0x118;
+    if (address < outputBegin) {
+        _exactZeroBegin = outputBegin;
+    }
     if (_exactDescriptorVectorNeedsRepair) {
         if (![self write64MaxAtAddress:descriptorVector value:descriptor
                                  error:error] ||
@@ -3386,12 +3390,6 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         _exactZeroArmed = YES;
     }
     if (_exactZeroBegin > address) {
-        if (outputBegin < _exactZeroBegin) {
-            return [self fail:[NSString stringWithFormat:
-                @"exact zero target %@ is above output vector field %@",
-                Hex64(address), Hex64(outputBegin)]
-                         code:23 error:error];
-        }
         if (![self write64MaxAtAddress:outputBegin value:outputBegin
                                  error:error]) return NO;
         _exactZeroBegin = outputBegin;
@@ -3447,15 +3445,14 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         // H18 loadModelData can return before the final mapped store is
         // visible. Its hardware-bounded completion window does not apply to
         // the synchronous H12 post-store reject.
-        if (_profile->zeroMapCount == 2) {
-            usleep(1200 * 1000);
-            [self emit:[NSString stringWithFormat:
-                @"write64_exact settle_ms=1200 route=%@", route]];
-        }
+        usleep(1200 * 1000);
+        [self emit:[NSString stringWithFormat:
+            @"write64_exact settle_ms=1200 route=%@", route]];
         [self emit:[NSString stringWithFormat:
             @"write64_exact PASS target=%@ value=%@ route=%@ transient_target_zero=%d total_ms=%llu",
             Hex64(address), Hex64(value), route, transientTargetZero,
             ElapsedMilliseconds(exactStart)]];
+        _readContextReady = NO;
         return YES;
     }
     if (!_exactScratchReady &&
