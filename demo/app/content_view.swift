@@ -1,6 +1,62 @@
 import SwiftUI
 import UIKit
 
+final class ConsoleModel: ObservableObject {
+    @Published var lines: [String] = []
+    private var pending: [String] = []
+    private let lock = NSLock()
+    private var flushScheduled = false
+
+    private func shouldShow(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return false }
+        let noise = [
+            "write64_max", "write64_exact", "READ_SETUP", "zero64",
+            "bootstrap_write64", "EXACT_SCRATCH", "CLEAN_READ",
+            "kread64 HOSTNAME", "KRW_API kwrite64_exact",
+            "KRW_API kreadbuf", "KRW_API kmax64",
+            "RC DUO IO phase=transport-quiesce",
+        ]
+        return !noise.contains(where: { trimmed.hasPrefix($0) })
+    }
+
+    func reset() {
+        lock.lock()
+        pending.removeAll()
+        flushScheduled = false
+        lock.unlock()
+        lines = []
+    }
+
+    func enqueue(_ line: String) {
+        guard shouldShow(line) else { return }
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        lock.lock()
+        pending.append(trimmed)
+        let schedule = !flushScheduled
+        if schedule { flushScheduled = true }
+        lock.unlock()
+        if schedule {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self.flush()
+            }
+        }
+    }
+
+    private func flush() {
+        lock.lock()
+        let batch = pending
+        pending.removeAll()
+        flushScheduled = false
+        lock.unlock()
+        guard !batch.isEmpty else { return }
+        lines.append(contentsOf: batch)
+        if lines.count > 30 {
+            lines.removeFirst(lines.count - 30)
+        }
+    }
+}
+
 struct ContentView: View {
     private enum Phase: Int {
         case idle = 0
@@ -15,6 +71,7 @@ struct ContentView: View {
     }
 
     @State private var phase: Phase = .idle
+    @StateObject private var console = ConsoleModel()
 
     private var title: String {
         switch phase {
@@ -38,18 +95,42 @@ struct ContentView: View {
         phase == .idle || phase == .done
     }
 
+    private var consoleText: String {
+        console.lines.isEmpty
+            ? "Terminus console\nTap \"do it\" to start the exploit."
+            : console.lines.joined(separator: "\n")
+    }
+
     var body: some View {
-        VStack {
-            Spacer()
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Text(consoleText)
+                        .font(.system(size: 8, weight: .regular, design: .monospaced))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .id("console-bottom")
+                }
+                .background(Color.black)
+                .onChange(of: console.lines.count) { _, _ in
+                    proxy.scrollTo("console-bottom", anchor: .bottom)
+                }
+            }
+            Divider()
             Button(action: run) {
                 Text(title)
+                    .font(.system(size: 15, weight: .medium, design: .monospaced))
                     .foregroundColor(isBlue ? .blue : .primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
             }
             .buttonStyle(.plain)
             .disabled(!isEnabled)
-            Spacer()
+            .background(Color(uiColor: .systemBackground))
         }
-        .navigationTitle("Demo")
+        .navigationTitle("Terminus PoC")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if CommandLine.arguments.contains("--auto-run") {
@@ -64,9 +145,10 @@ struct ContentView: View {
     private func run() {
         guard isEnabled else { return }
         phase = .kaslr
+        console.reset()
         // Long exploit phases: keep the display from sleeping mid-run.
         UIApplication.shared.isIdleTimerDisabled = true
-        RemoteCallRun { newPhase in
+        RemoteCallRunWithLog({ newPhase in
             DispatchQueue.main.async {
                 if let mapped = Phase(rawValue: Int(newPhase.rawValue)) {
                     phase = mapped
@@ -86,6 +168,8 @@ struct ContentView: View {
                     }
                 }
             }
-        }
+        }, { line in
+            console.enqueue(line ?? "")
+        })
     }
 }
