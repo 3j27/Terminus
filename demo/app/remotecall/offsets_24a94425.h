@@ -303,8 +303,8 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
             offsets.thread_control_port = 0x4f8;
             offsets.thread_rop_pid = 0x1b0;
             offsets.thread_jop_pid = 0x1b8;
-            offsets.thread_mutex_lck_mtx_data = 0x420;
-            offsets.thread_ctid = 0x4c8;
+            offsets.thread_mutex_lck_mtx_data = 0x428;
+            offsets.thread_ctid = 0x4d0;
             offsets.thread_ipc_active = 0x41b;
             offsets.thread_ast = 0x41c;
             offsets.thread_size = 0x5e0;

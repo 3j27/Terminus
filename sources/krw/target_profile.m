@@ -701,6 +701,11 @@ static const KRWTargetProfile kProfiles[] = {
         // grow a real heap buffer instead of freeing scratch log storage.
         .exactCarrierFeatures = KRWExactCarrierFeatureZeroViaExact |
             KRWExactCarrierFeatureHeapLogVector,
+        // Use the free gap inside the pinned 0x3000-byte scratch window
+        // (between the aux object and the read-link pair) for a fixed reset
+        // procedure so the exact-zero carrier can retarget procedure+0x118
+        // downward without touching live kernel data outside scratch.
+        .exactResetProcedureOffset = 0x1000ULL,
         .proofAlignedOnly = 1,
         .exactWriteTemplate = "write_exact6_template",
         .exactWriteTemplateSize = 81920,

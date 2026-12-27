@@ -89,6 +89,11 @@ typedef struct {
     // H16 build).
     uint32_t exactCallerProcedureLowPlane;
     uint32_t exactCarrierFeatures;
+    // Optional offset from scratchBase of a zeroed reset procedure used by
+    // exact-zero carriers that must retarget procedure+0x118 downward (the
+    // unsigned-max carrier cannot lower the field). Zero disables the reset
+    // procedure and keeps the legacy bounded retarget path.
+    uint64_t exactResetProcedureOffset;
     // Explicitly opt this profile out of the full unaligned 13-byte
     // cross-qword proof when the guest's carrier-load budget cannot complete
     // it reliably.  Such a profile must not advertise the corresponding

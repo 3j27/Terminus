@@ -82,6 +82,9 @@ static const uint64_t kExactLogVectorOffset = 0x2980ULL;
 static const uint64_t kExactLogBufferOffset = 0x29d0ULL;
 static const uint64_t kExactLogRecordSize = 0x30ULL;
 static const uint64_t kExactScratchEndOffset = 0x2fe8ULL;
+static const uint64_t kExactResetProcedureSpan = 0x200ULL;
+static const useconds_t kComposedZeroMaxSettleUS = 200 * 1000;
+static const useconds_t kComposedMaxVisibilityUS = 100 * 1000;
 // Disposable proof window in the inert gap after the read caller's final
 // pointer pair and before the packed exact procedure.  The read carrier treats
 // target-0x40 as an envelope and dereferences through target+0x28; the full
@@ -897,6 +900,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     NSString *_runID;
     const KRWTargetProfile *_profile;
     BOOL _exactScratchReady;
+    BOOL _exactResetReady;
     BOOL _exactDescriptorVectorNeedsRepair;
     BOOL _freshScratchClaimed;
     BOOL _exactScratchChunkIncomplete;
@@ -1022,7 +1026,17 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
 - (BOOL)zero64ExactAtAddress:(uint64_t)address error:(NSError **)error;
 - (BOOL)loadExactCarrierModelForAddress:(uint64_t)address
                         literalOneProbe:(BOOL)literalOneProbe
+                                   tag:(NSString *)tag
+                          h18Completed:(BOOL *)h18CompletedOut
                                  error:(NSError **)error;
+- (BOOL)loadExactCarrierModelForAddress:(uint64_t)address
+                        literalOneProbe:(BOOL)literalOneProbe
+                                   tag:(NSString *)tag
+                             procedure:(uint64_t)procedure
+                               context:(uint64_t)context
+                          h18Completed:(BOOL *)h18CompletedOut
+                                 error:(NSError **)error;
+- (BOOL)prepareExactResetProcedureWithError:(NSError **)error;
 - (BOOL)bootstrapWrite64AtAddress:(uint64_t)address
                             value:(uint64_t)value
                             error:(NSError **)error;
@@ -2490,6 +2504,13 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                              code:93 error:error];
         }
     }
+    if (_exactScratchReady && UsesExactZeroCarrier(_profile) &&
+        _profile->exactResetProcedureOffset != 0 && !_exactResetReady) {
+        if (![self prepareExactResetProcedureWithError:error]) {
+            self.ready = NO;
+            return NO;
+        }
+    }
     if (exactOnly) {
         uint64_t target = scratch + kKernelDataProofOffset;
         uint64_t value = 0x4141414141414141ULL;
@@ -2910,7 +2931,10 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     if (![self zero64AtAddress:address loadResult:zeroLoadResult
                          error:error]) return NO;
     if (value == 0) return YES;
-    usleep(1200 * 1000);
+    // The zero carrier can complete its mapped store after loadModelData
+    // returns. Keep the target quiescent until zero is visible before the
+    // unsigned-max carrier writes the final value.
+    usleep(kComposedZeroMaxSettleUS);
     if (![self write64MaxAtAddress:address value:value
                         loadResult:maxLoadResult error:error]) return NO;
     [self emit:[NSString stringWithFormat:
@@ -3281,6 +3305,23 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                                    tag:(NSString *)tag
                           h18Completed:(BOOL *)h18CompletedOut
                                  error:(NSError **)error {
+    const uint64_t base = self.scratchAddress;
+    return [self loadExactCarrierModelForAddress:address
+                                 literalOneProbe:literalOneProbe
+                                            tag:tag
+                                      procedure:base + kExactFakeProcedureOffset
+                                        context:base + kExactFakeContextOffset
+                                   h18Completed:h18CompletedOut
+                                          error:error];
+}
+
+- (BOOL)loadExactCarrierModelForAddress:(uint64_t)address
+                        literalOneProbe:(BOOL)literalOneProbe
+                                   tag:(NSString *)tag
+                             procedure:(uint64_t)procedure
+                               context:(uint64_t)context
+                          h18Completed:(BOOL *)h18CompletedOut
+                                 error:(NSError **)error {
     if (_exactWriteTemplate.length != 81920 ||
         Read64(_exactWriteTemplate, 0xd8) != 0x33c0 ||
         Read32(_exactWriteTemplate, 0xec) != 406 ||
@@ -3307,9 +3348,6 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         return [self fail:@"write64_exact template scalar mismatch"
                          code:29 error:error];
     }
-    const uint64_t base = self.scratchAddress;
-    const uint64_t context = base + kExactFakeContextOffset;
-    const uint64_t procedure = base + kExactFakeProcedureOffset;
     const BOOL h18ExactLayout = _profile->zeroMapCount == 2;
     const uint32_t callerProcedureLowPlane =
         _profile->exactCallerProcedureLowPlane ?
@@ -3356,6 +3394,78 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     return YES;
 }
 
+- (BOOL)prepareExactResetProcedureWithError:(NSError **)error {
+    if (_exactResetReady) return YES;
+    if (!_exactScratchReady || !UsesExactZeroCarrier(_profile) ||
+        _profile->exactResetProcedureOffset == 0) {
+        return [self fail:@"exact reset procedure unavailable"
+                         code:23 error:error];
+    }
+    const uint64_t base = self.scratchAddress;
+    uint64_t reset = 0;
+    uint64_t resetEnd = 0;
+    uint64_t readLinks = 0;
+    if (__builtin_add_overflow(base, _profile->exactResetProcedureOffset,
+                               &reset) ||
+        __builtin_add_overflow(reset, kExactResetProcedureSpan, &resetEnd) ||
+        __builtin_add_overflow(base, kReadAuxLinkOffset, &readLinks) ||
+        _profile->exactResetProcedureOffset < kScratchAuxOffset + 0xb0 ||
+        resetEnd > readLinks || !IsCanonicalKernelAddress(reset) ||
+        !IsCanonicalKernelAddress(resetEnd - 1)) {
+        return [self fail:@"exact reset procedure outside scratch free gap"
+                         code:23 error:error];
+    }
+    const uint64_t procedure = base + kExactFakeProcedureOffset;
+    const uint64_t context = base + kExactFakeContextOffset;
+    const uint64_t outputBegin = procedure + 0x118;
+    // The ring tail beyond the 0x3000-byte scratch window is not part of the
+    // loader-zeroed fresh-scratch guarantee. Zero the reset procedure block
+    // explicitly in increasing address order so the max carrier can publish
+    // every required pointer exactly.
+    for (uint64_t offset = 0; offset < kExactResetProcedureSpan;
+         offset += sizeof(uint64_t)) {
+        if (![self zero64ExactAtAddress:reset + offset error:error]) return NO;
+    }
+    const uint64_t descriptorVector =
+        base + ExactDescriptorVectorOffset(_profile);
+    const uint64_t metadataVector = base + kExactMetadataVectorOffset;
+    const uint64_t logVector = base + kExactLogVectorOffset;
+    const uint64_t triples = base + kExactTriplesOffset;
+    const uint64_t bindDescriptorVector =
+        base + kExactBindSentinelVectorOffset;
+    BOOL initialized =
+        [self write64MaxAtAddress:reset + 0x40 value:logVector error:error] &&
+        [self write64MaxAtAddress:reset + 0x50 value:triples error:error] &&
+        [self write64MaxAtAddress:reset + 0x58 value:triples + 0x18
+                             error:error] &&
+        [self write64MaxAtAddress:reset + 0xa0 value:1 error:error] &&
+        [self write64MaxAtAddress:reset + 0x100 value:descriptorVector
+                             error:error] &&
+        [self write64MaxAtAddress:reset + 0x108 value:descriptorVector + 8
+                             error:error] &&
+        [self write64MaxAtAddress:reset + 0x118 value:outputBegin
+                             error:error] &&
+        [self write64MaxAtAddress:reset + 0x120 value:outputBegin + 8
+                             error:error] &&
+        [self write64MaxAtAddress:reset + 0x130 value:metadataVector
+                             error:error] &&
+        [self write64MaxAtAddress:reset + 0x138 value:metadataVector + 8
+                             error:error];
+    if (initialized && _profile->exactBindVectorOffset != 0) {
+        initialized =
+            [self write64MaxAtAddress:reset + 0x160
+                                value:bindDescriptorVector error:error] &&
+            [self write64MaxAtAddress:reset + 0x168
+                                value:bindDescriptorVector + 16 error:error];
+    }
+    if (!initialized) return NO;
+    _exactResetReady = YES;
+    [self emit:[NSString stringWithFormat:
+        @"EXACT_RESET READY procedure=%@ target=%@ context=%@",
+        Hex64(reset), Hex64(outputBegin), Hex64(context)]];
+    return YES;
+}
+
 - (BOOL)zero64ExactAtAddress:(uint64_t)address error:(NSError **)error {
     if (!_exactScratchReady) {
         return [self fail:@"exact zero carrier requested before scratch ready"
@@ -3364,13 +3474,11 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     if (![self validateAlignedWriteAddress:address error:error]) return NO;
     const uint64_t base = self.scratchAddress;
     const uint64_t procedure = base + kExactFakeProcedureOffset;
+    const uint64_t context = base + kExactFakeContextOffset;
     const uint64_t descriptor = base + kExactDescriptorOffset;
     const uint64_t descriptorVector =
         base + ExactDescriptorVectorOffset(_profile);
     const uint64_t outputBegin = procedure + 0x118;
-    if (address < outputBegin) {
-        _exactZeroBegin = outputBegin;
-    }
     if (_exactDescriptorVectorNeedsRepair) {
         if (![self write64MaxAtAddress:descriptorVector value:descriptor
                                  error:error] ||
@@ -3389,23 +3497,48 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         }
         _exactZeroArmed = YES;
     }
-    if (_exactZeroBegin > address) {
-        if (![self write64MaxAtAddress:outputBegin value:outputBegin
-                                 error:error]) return NO;
-        _exactZeroBegin = outputBegin;
-        if (![self loadExactCarrierModelForAddress:outputBegin
-                                    literalOneProbe:NO
-                                                 tag:[NSString stringWithFormat:
-                                                     @"zero-reset-%016llx",
-                                                     outputBegin]
-                                        h18Completed:NULL
-                                                 error:error]) return NO;
-        _exactZeroBegin = 0;
-    }
-    if (_exactZeroBegin < address) {
-        if (![self write64MaxAtAddress:outputBegin value:address
-                                 error:error]) return NO;
-        _exactZeroBegin = address;
+    if (_exactZeroBegin != address) {
+        if (_exactZeroBegin > address) {
+            if (_exactResetReady) {
+                const uint64_t reset = base +
+                    _profile->exactResetProcedureOffset;
+                if (![self loadExactCarrierModelForAddress:outputBegin
+                                            literalOneProbe:NO
+                                                       tag:[NSString stringWithFormat:
+                                                           @"zero-reset-%016llx",
+                                                           outputBegin]
+                                                 procedure:reset
+                                                   context:context
+                                              h18Completed:NULL
+                                                      error:error]) return NO;
+                usleep(kComposedZeroMaxSettleUS);
+                _exactZeroBegin = 0;
+            } else {
+                if (outputBegin < _exactZeroBegin) {
+                    return [self fail:[NSString stringWithFormat:
+                        @"exact zero target %@ is above output vector field %@",
+                        Hex64(address), Hex64(outputBegin)]
+                                     code:23 error:error];
+                }
+                if (![self write64MaxAtAddress:outputBegin
+                                         value:outputBegin
+                                         error:error]) return NO;
+                _exactZeroBegin = outputBegin;
+                if (![self loadExactCarrierModelForAddress:outputBegin
+                                            literalOneProbe:NO
+                                                       tag:[NSString stringWithFormat:
+                                                           @"zero-reset-%016llx",
+                                                           outputBegin]
+                                              h18Completed:NULL
+                                                      error:error]) return NO;
+                _exactZeroBegin = 0;
+            }
+        }
+        if (_exactZeroBegin < address) {
+            if (![self write64MaxAtAddress:outputBegin value:address
+                                     error:error]) return NO;
+            _exactZeroBegin = address;
+        }
     }
     if (![self loadExactCarrierModelForAddress:address
                                 literalOneProbe:NO
@@ -3442,17 +3575,18 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             [self write64MaxAtAddress:address value:value error:error];
         if (!issued) return NO;
         NSString *route = ComposedExactWriteRoute(_profile);
-        // H18 loadModelData can return before the final mapped store is
-        // visible. Its hardware-bounded completion window does not apply to
-        // the synchronous H12 post-store reject.
-        usleep(1200 * 1000);
+        usleep(kComposedMaxVisibilityUS);
         [self emit:[NSString stringWithFormat:
-            @"write64_exact settle_ms=1200 route=%@", route]];
+            @"write64_exact settle_ms=%u route=%@",
+            (unsigned)((kComposedZeroMaxSettleUS +
+                        kComposedMaxVisibilityUS) / 1000), route]];
         [self emit:[NSString stringWithFormat:
             @"write64_exact PASS target=%@ value=%@ route=%@ transient_target_zero=%d total_ms=%llu",
             Hex64(address), Hex64(value), route, transientTargetZero,
             ElapsedMilliseconds(exactStart)]];
-        _readContextReady = NO;
+        if (ExactDescriptorVectorOverlapsReadLinks(_profile)) {
+            _readContextReady = NO;
+        }
         return YES;
     }
     if (!_exactScratchReady &&
